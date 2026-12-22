@@ -25,6 +25,8 @@ services:
     ports:
       # Only reachable from this computer. There is no login, so don't expose it.
       - "127.0.0.1:5000:5000"
+    volumes:
+      - library:/data
     environment:
       OLLAMA_BASE_URL: http://ollama:11434
       WRITING_MODEL: ${WRITING_MODEL:-mistral}
@@ -37,3 +39,4 @@ services:
 
 volumes:
   ollama:
+  library:
