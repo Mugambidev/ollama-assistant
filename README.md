@@ -1,120 +1,89 @@
-# 🧠 Ollama Local Assistant
+# Ollama Assistant
 
-A web-based interface for interacting with local LLMs powered by Ollama. This assistant provides specialized help for writing, coding, document Q&A, and API debugging in a clean, intuitive interface.
+A web interface for AI models that run on your own computer. It helps with writing and code, and answers questions about your documents. Prompts and files are only sent to your Ollama server.
 
-<div align="center">
-  <img src="Images/Screenshot from 2025-04-22 15-48-11.png" alt="Project Screenshot" width="600">
-</div>
+<img src="Images/Screenshot from 2025-04-22 15-48-11.png" alt="Ollama Assistant answering a question in the writing tab" width="600">
 
-## Features
+## Run it
 
-- ✍️ **Writing Assistant**: Get help with creative writing, emails, and text generation
-- 💻 **Code Helper**: Troubleshoot, optimize, or generate code with CodeLlama
-- 📚 **Document Q&A**: Upload documents and ask questions about their content
-- 🔧 **Debug Mode**: Test Ollama API directly with custom parameters
-- 🔄 **Streaming Responses**: Real-time streaming responses for faster feedback
-- 🌐 **100% Local**: All processing happens on your machine for privacy
+You need [Ollama](https://ollama.com/download) and Python 3.10 or newer. The three default models need about 9 GB of disk space. Allow 8 GB of memory at the very least; 16 GB or a graphics card is much more comfortable.
 
-## Prerequisites
-
-- [Ollama](https://ollama.ai) installed and running on your machine
-- Python 3.8+ for the web interface
-- Required models:
-  - mistral (`ollama pull mistral`)
-  - codellama (`ollama pull codellama`)
-
-## Quick Start
-
-### Option 1: Local Installation
+Download the models:
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/ollama-assistant.git
+ollama pull mistral
+ollama pull codellama
+ollama pull nomic-embed-text
+```
+
+Install and start the app:
+
+```bash
+git clone https://github.com/Mugambidev/ollama-assistant.git
 cd ollama-assistant
-
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
+python3 -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-# Start Ollama in another terminal
-ollama serve
-
-# Start the Flask app
 python app.py
 ```
 
-Open your browser and navigate to `http://localhost:5000`
+Open <http://localhost:5000>.
 
-### Option 2: Docker Deployment
+### With Docker
+
+This runs Ollama as well, and downloads the models the first time:
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/ollama-assistant.git
-cd ollama-assistant
-
-# Start with Docker Compose
-docker-compose up -d
-
-# First run will take longer as it downloads models
+docker compose up --build
 ```
 
-Open your browser and navigate to `http://localhost:5000`
+It uses the processor only. To use an NVIDIA card, follow [Ollama's Docker guide](https://github.com/ollama/ollama/blob/main/docs/docker.mdx).
 
-## Usage Guide
+## Use it
 
-### Writing Assistant
+| Tab | What it does | Example |
+|---|---|---|
+| Writing | Drafts and rewrites text | "Write a polite email asking for a deadline extension" |
+| Code | Explains, fixes and writes code | Paste a function and ask why it fails |
+| Doc Q&A | Answers a question about one PDF, DOCX, TXT or Markdown file | "What is the notice period?" |
+| Debug | Shows the raw reply from Ollama | Check that a model works |
 
-1. Select the "Writing" tab
-2. Enter your prompt (e.g., "Write a professional email requesting a deadline extension")
-3. Click "Ask" and see the streamed response
+Each question stands alone: the assistant doesn't remember earlier ones. Scanned PDFs need text recognition first. Models make mistakes, so check anything important.
 
-### Code Helper
+## Settings
 
-1. Select the "Code" tab
-2. Paste your code or describe what you need help with
-3. Click "Ask" for code suggestions or debugging help
+Set these as environment variables:
 
-### Document Q&A
+| Variable | Default | Purpose |
+|---|---|---|
+| `WRITING_MODEL` | `mistral` | Writing and document answers |
+| `CODE_MODEL` | `codellama` | Code answers |
+| `EMBED_MODEL` | `nomic-embed-text` | Searching documents |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Where Ollama runs |
+| `CONTEXT_WINDOW` | `8192` | Tokens used for document answers; lower it if memory runs out |
+| `MAX_UPLOAD_MB` | `20` | Largest upload |
+| `REQUEST_TIMEOUT` | `300` | Seconds to wait for Ollama |
 
-1. Select the "Doc Q&A" tab
-2. Upload a document (PDF, TXT, DOCX, etc.)
-3. Enter a question about the document
-4. Click "Ask" to get answers based on the document content
+For example, on a computer with little memory:
 
-### Debug Mode
+```bash
+ollama pull llama3.2:1b
+WRITING_MODEL=llama3.2:1b CODE_MODEL=llama3.2:1b python app.py
+```
 
-1. Select the "Debug" tab
-2. Choose model and endpoint
-3. Enter your prompt
-4. Click "Send Request" to see raw API response
+## Before sharing it with other people
 
-## Troubleshooting
+The app has no login or usage limits, so it only accepts connections from your own computer. Add a login and HTTPS before opening it to a network, and never expose Ollama's own port (11434).
 
-- **Ollama Not Running**: Ensure Ollama is running with `ollama serve`
-- **Missing Models**: Pull required models with `ollama pull mistral` and `ollama pull codellama`
-- **Slow Responses**: Large documents or complex prompts may take longer to process
-- **Connection Errors**: Check that Ollama is accessible at `http://localhost:11434`
+## Tests
 
-## Technical Details
+The tests use a stand-in for Ollama, so they need no models:
 
-- Built with Flask for the backend API
-- Uses Ollama API for local LLM inference
-- LlamaIndex for document indexing and querying
-- Pure JavaScript frontend with no dependencies
-
-## Customization
-
-- Edit `app.py` to change models or endpoint configurations
-- Modify `static/style.css` to customize the UI
-- Add new tabs in `index.html` and corresponding endpoints in `app.py`
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
 
 ## License
 
-MIT License - See LICENSE file for details.
+[MIT](LICENSE)
