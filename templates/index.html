@@ -14,7 +14,7 @@
       <div class="tabs">
         <button onclick="showTab('write')">✍️ Writing</button>
         <button onclick="showTab('code')">💻 Code</button>
-        <button onclick="showTab('docs')">📚 Doc Q&amp;A</button>
+        <button onclick="showTab('docs')">📚 Documents</button>
         <button onclick="showTab('debug')">🔧 Debug</button>
       </div>
 
@@ -39,17 +39,21 @@
       </div>
 
       <div class="tab-content" id="docs" style="display: none">
-        <h2>Document Q&amp;A</h2>
-        <input type="file" id="fileUpload" />
-        <input
-          type="text"
-          id="docQuestion"
-          placeholder="Ask a question about your document..."
-        />
-        <button onclick="sendPrompt('docs')">Ask</button>
-        <pre id="docsResponse"></pre>
+        <h2>Documents</h2>
+        <label for="fileUpload">Add a PDF, DOCX, TXT or Markdown file</label>
+        <input type="file" id="fileUpload" accept=".pdf,.docx,.txt,.md" multiple />
+        <p id="libraryMessage" role="status"></p>
+        <ul id="documentList"></ul>
+
+        <div id="conversation" aria-live="polite"></div>
+        <form id="questionForm">
+          <label for="docQuestion">Ask about the ticked documents</label>
+          <input type="text" id="docQuestion" maxlength="2000" autocomplete="off" />
+          <button type="submit">Ask</button>
+          <button type="button" id="newConversation">New conversation</button>
+        </form>
       </div>
-      
+
       <div class="tab-content" id="debug" style="display: none">
         <h2>Ollama API Debug</h2>
         <div class="debug-controls">
