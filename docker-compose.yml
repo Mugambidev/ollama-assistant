@@ -1,0 +1,39 @@
+services:
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 20
+
+  # Downloads the models on first start, then exits
+  models:
+    image: ollama/ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - ollama pull ${WRITING_MODEL:-mistral} && ollama pull ${CODE_MODEL:-codellama} && ollama pull ${EMBED_MODEL:-nomic-embed-text}
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  web:
+    build: .
+    ports:
+      # Only reachable from this computer. There is no login, so don't expose it.
+      - "127.0.0.1:5000:5000"
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+      WRITING_MODEL: ${WRITING_MODEL:-mistral}
+      CODE_MODEL: ${CODE_MODEL:-codellama}
+      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      CONTEXT_WINDOW: ${CONTEXT_WINDOW:-8192}
+    depends_on:
+      models:
+        condition: service_completed_successfully
+
+volumes:
+  ollama:

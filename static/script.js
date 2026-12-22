@@ -1,223 +1,122 @@
-// Check if Ollama is running when the page loads
-window.onload = function() {
-  checkOllamaStatus();
-  
-  // Periodically check status
-  setInterval(checkOllamaStatus, 30000); // Check every 30 seconds
-};
-
 let currentRequest = null;
 
-function checkOllamaStatus() {
-  fetch('/status')
-    .then(res => res.json())
-    .then(data => {
-      console.log("Status data:", data);
-      const statusIndicator = document.getElementById('status-indicator');
-      if (data.ollama_service === 'running') {
-        statusIndicator.textContent = '✅ Ollama is running';
-        statusIndicator.className = 'status-ok';
-        
-        // Show available models
-        if (data.available_models && data.available_models.length > 0) {
-          statusIndicator.textContent += ` (Models: ${data.available_models.join(', ')})`;
-        }
-      } else {
-        statusIndicator.textContent = '❌ Ollama is not running';
-        statusIndicator.className = 'status-error';
-        
-        // Show error details if available
-        if (data.status_info && data.status_info.error) {
-          statusIndicator.textContent += ` (${data.status_info.error})`;
-        }
-      }
-    })
-    .catch((error) => {
-      console.error("Status check error:", error);
-      const statusIndicator = document.getElementById('status-indicator');
-      statusIndicator.textContent = '❓ Cannot determine Ollama status';
-      statusIndicator.className = 'status-unknown';
-    });
+window.addEventListener('load', () => {
+  checkOllamaStatus();
+  setInterval(checkOllamaStatus, 30000);
+});
+
+async function checkOllamaStatus() {
+  const indicator = document.getElementById('status-indicator');
+  try {
+    const status = await (await fetch('/status')).json();
+    if (!status.running) {
+      indicator.textContent = `❌ ${status.error}`;
+      indicator.className = 'status-error';
+    } else if (status.missing.length) {
+      indicator.textContent = `⚠️ Ollama is running, but these models are missing: ${status.missing.join(', ')}`;
+      indicator.className = 'status-unknown';
+    } else {
+      indicator.textContent = '✅ Ollama is running';
+      indicator.className = 'status-ok';
+    }
+  } catch {
+    indicator.textContent = '❓ Cannot reach the assistant';
+    indicator.className = 'status-unknown';
+  }
 }
 
 function showTab(tabId) {
-  document.querySelectorAll(".tab-content").forEach(tab => {
-    tab.style.display = "none";
+  document.querySelectorAll('.tab-content').forEach((tab) => {
+    tab.style.display = tab.id === tabId ? 'block' : 'none';
   });
-  document.getElementById(tabId).style.display = "block";
 }
 
-function sendPrompt(tab) {
-  // Cancel any ongoing request
-  if (currentRequest) {
-    currentRequest.abort();
-  }
-  
-  let endpoint = `/ask/${tab}`;
-  let responseElement = document.getElementById(`${tab}Response`);
-  
-  // Show loading state with animation
-  responseElement.innerHTML = '<div class="loading">Loading response<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>';
-  
-  // Add cancel button
-  const cancelBtn = document.createElement('button');
-  cancelBtn.textContent = 'Cancel';
-  cancelBtn.className = 'cancel';
-  cancelBtn.onclick = cancelRequest;
-  responseElement.parentNode.insertBefore(cancelBtn, responseElement.nextSibling);
-  
-  if (tab === "docs") {
-    const fileInput = document.getElementById("fileUpload");
-    if (!fileInput.files || fileInput.files.length === 0) {
-      responseElement.textContent = "Please select a file first.";
-      cancelBtn.remove();
-      return;
-    }
-    
-    const file = fileInput.files[0];
-    const question = document.getElementById("docQuestion").value;
-    
-    if (!question.trim()) {
-      responseElement.textContent = "Please enter a question about the document.";
-      cancelBtn.remove();
-      return;
-    }
-    
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("question", question);
+// Runs one request at a time, with a Cancel button beside its output
+async function run(output, url, options, handleResponse) {
+  if (currentRequest) currentRequest.abort();
+  const request = new AbortController();
+  currentRequest = request;
 
-    currentRequest = new AbortController();
-    
-    fetch(endpoint, {
-      method: "POST",
-      body: formData,
-      signal: currentRequest.signal
-    })
-    .then(res => res.json())
-    .then(data => {
-      console.log("Response data:", data);
-      responseElement.textContent = data.response;
-      cancelBtn.remove();
-      currentRequest = null;
-    })
-    .catch(error => {
-      handleError(error, responseElement);
-      cancelBtn.remove();
+  const cancel = document.createElement('button');
+  cancel.textContent = 'Cancel';
+  cancel.className = 'cancel';
+  cancel.onclick = () => request.abort();
+  output.after(cancel);
+  output.textContent = 'Working…';
+
+  try {
+    const response = await fetch(url, { method: 'POST', signal: request.signal, ...options });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error || `Request failed (${response.status})`);
+    }
+    await handleResponse(response);
+  } catch (error) {
+    const message = error.name === 'AbortError' ? 'Cancelled.' : `Error: ${error.message}`;
+    output.textContent = output.textContent === 'Working…' ? message : `${output.textContent}\n\n${message}`;
+  } finally {
+    cancel.remove();
+    if (currentRequest === request) currentRequest = null;
+  }
+}
+
+const asJson = (data) => ({
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(data)
+});
+
+async function showStream(response, output) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  let answer = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines.filter(Boolean)) {
+      const data = JSON.parse(line);
+      if (data.error) throw new Error(data.error);
+      answer += data.response;
+      output.textContent = answer;
+    }
+  }
+  if (!answer) output.textContent = 'The model returned an empty answer.';
+}
+
+function sendPrompt(mode) {
+  const output = document.getElementById(`${mode}Response`);
+
+  if (mode === 'docs') {
+    const file = document.getElementById('fileUpload').files[0];
+    const question = document.getElementById('docQuestion').value.trim();
+    if (!file || !question) {
+      output.textContent = file ? 'Please enter a question about the document.' : 'Please select a file first.';
+      return;
+    }
+    const body = new FormData();
+    body.append('file', file);
+    body.append('question', question);
+    run(output, '/ask/docs', { body }, async (response) => {
+      output.textContent = (await response.json()).response;
     });
     return;
   }
 
-  // For writing and code tabs
-  let inputElement = tab === "writing" ? "writingInput" : "codeInput";
-  let prompt = document.getElementById(inputElement).value;
-  
+  const prompt = document.getElementById(`${mode}Input`).value;
   if (!prompt.trim()) {
-    responseElement.textContent = "Please enter a prompt first.";
-    cancelBtn.remove();
+    output.textContent = 'Please enter a prompt first.';
     return;
   }
-
-  currentRequest = new AbortController();
-  
-  // Create EventSource for streaming
-  if (tab !== "docs") {
-    const eventSource = new EventSource(`${endpoint}?prompt=${encodeURIComponent(prompt)}`);
-    let fullResponse = '';
-    
-    eventSource.onmessage = function(e) {
-      const data = JSON.parse(e.data);
-      if (data.error) {
-        responseElement.textContent = data.error;
-        eventSource.close();
-        cancelBtn.remove();
-        return;
-      }
-      fullResponse += data.response;
-      responseElement.textContent = fullResponse;
-    };
-    
-    eventSource.onerror = function() {
-      eventSource.close();
-      if (fullResponse === '') {
-        responseElement.textContent = "Error receiving streamed response";
-      }
-      cancelBtn.remove();
-    };
-    
-    return;
-  }
-
-  fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt }),
-    signal: currentRequest.signal
-  })
-    .then(res => res.json())
-    .then(data => {
-      responseElement.textContent = data.response;
-      cancelBtn.remove();
-      currentRequest = null;
-    })
-    .catch(error => {
-      handleError(error, responseElement);
-      cancelBtn.remove();
-    });
+  run(output, `/ask/${mode}`, asJson({ prompt }), (response) => showStream(response, output));
 }
 
-function handleError(error, element) {
-  if (error.name === 'AbortError') {
-    element.textContent = "Request canceled";
-  } else {
-    console.error("Request error:", error);
-    element.textContent = "Error: " + error.message;
-  }
-  currentRequest = null;
-}
-
-function cancelRequest() {
-  if (currentRequest) {
-    currentRequest.abort();
-    currentRequest = null;
-  }
-}
-
-// Debug function for direct testing
 function debugOllama() {
-  if (currentRequest) {
-    currentRequest.abort();
-  }
-  
-  const model = document.getElementById('debugModel').value;
-  const endpoint = document.getElementById('debugEndpoint').value;
-  const prompt = document.getElementById('debugPrompt').value;
-  const responseElement = document.getElementById('debugResponse');
-  
-  responseElement.innerHTML = '<div class="loading">Sending request<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>';
-  
-  const cancelBtn = document.createElement('button');
-  cancelBtn.textContent = 'Cancel';
-  cancelBtn.className = 'cancel';
-  cancelBtn.onclick = cancelRequest;
-  responseElement.parentNode.insertBefore(cancelBtn, responseElement.nextSibling);
-  
-  currentRequest = new AbortController();
-  
-  fetch('/debug/ollama', {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, endpoint, prompt }),
-    signal: currentRequest.signal
-  })
-    .then(res => res.json())
-    .then(data => {
-      responseElement.textContent = JSON.stringify(data, null, 2);
-      cancelBtn.remove();
-      currentRequest = null;
-    })
-    .catch(error => {
-      handleError(error, responseElement);
-      cancelBtn.remove();
-    });
+  const output = document.getElementById('debugResponse');
+  const value = (id) => document.getElementById(id).value;
+  const body = { model: value('debugModel'), endpoint: value('debugEndpoint'), prompt: value('debugPrompt') };
+  run(output, '/debug/ollama', asJson(body), async (response) => {
+    output.textContent = JSON.stringify(await response.json(), null, 2);
+  });
 }
